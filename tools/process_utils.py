@@ -76,7 +76,7 @@ def _terminate_posix(pid: int, force: bool, include_children: bool) -> None:
         import psutil
 
         parent = psutil.Process(pid)
-        sig = signal.SIGKILL if force else signal.SIGTERM
+        sig = signal.SIGKILL if force else signal.SIGTERM  # windows-footgun: ok — _terminate_posix only called on POSIX
 
         # Terminate children first (leaf-up order)
         for child in parent.children(recursive=True):
@@ -96,7 +96,7 @@ def _terminate_posix(pid: int, force: bool, include_children: bool) -> None:
 def _fallback_kill(pid: int, force: bool) -> None:
     """Fallback to simple os.kill when advanced methods fail."""
     try:
-        sig = signal.SIGKILL if force else signal.SIGTERM
+        sig = getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM
         os.kill(pid, sig)
     except (OSError, ProcessLookupError, PermissionError):
         pass
@@ -170,7 +170,7 @@ def pid_exists(pid: int) -> bool:
                 return False
     else:
         try:
-            os.kill(pid, 0)
+            os.kill(pid, 0)  # windows-footgun: ok — POSIX-only branch
             return True
         except ProcessLookupError:
             return False
