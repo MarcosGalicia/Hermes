@@ -1,0 +1,44 @@
+diff a/tests/agent/test_image_routing.py b/tests/agent/test_image_routing.py	(rejected hunks)
+@@ -11,6 +11,7 @@ import pytest
+ from agent.image_routing import (
+     _coerce_mode,
+     _explicit_aux_vision_override,
++    _looks_like_vision_model,
+     build_native_content_parts,
+     decide_image_input_mode,
+ )
+@@ -110,6 +129,34 @@ class TestDecideImageInputMode:
+             assert decide_image_input_mode("anthropic", "claude-sonnet-4", cfg) == "native"
+ 
+ 
++class TestLooksLikeVisionModel:
++    @pytest.mark.parametrize("slug", [
++        "mimo-v2-omni",
++        "xiaomi/mimo-v2-omni",
++        "gpt-4o-omni",
++        "qwen2.5-vl-72b-instruct",
++        "qwen-vl-max",
++        "claude-3-vision-preview",
++        "gpt-4-vision-preview",
++        "some-multimodal-model",
++        "model-mm",
++    ])
++    def test_recognises_vision_slugs(self, slug):
++        assert _looks_like_vision_model(slug) is True
++
++    @pytest.mark.parametrize("slug", [
++        "claude-sonnet-4",
++        "gpt-4-turbo",
++        "qwen3-235b",
++        "deepseek-coder-v2",
++        "llama-3.3-70b",
++        "mimo-v2-flash",
++        "",
++    ])
++    def test_rejects_non_vision_slugs(self, slug):
++        assert _looks_like_vision_model(slug) is False
++
++
+ # ─── build_native_content_parts ──────────────────────────────────────────────
+ 
+ 
