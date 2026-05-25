@@ -1805,6 +1805,9 @@ def interruptible_streaming_api_call(agent, api_kwargs: dict, *, on_first_delta=
             message=mock_message,
             finish_reason=effective_finish_reason,
         )
+        usage_obj = apply_streaming_token_fallback(
+            usage_obj, api_messages, content_parts
+        )
         return SimpleNamespace(
             id="stream-" + str(uuid.uuid4()),
             model=model_name,
