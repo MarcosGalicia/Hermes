@@ -1,0 +1,15 @@
+diff a/agent/image_routing.py b/agent/image_routing.py	(rejected hunks)
+@@ -126,6 +162,13 @@ def decide_image_input_mode(
+     supports = _lookup_supports_vision(provider, model)
+     if supports is True:
+         return "native"
++    if supports is None and _looks_like_vision_model(model):
++        # Caps unknown (model missing from local models.dev snapshot) but the
++        # slug shape says vision. Attempt native rather than fall through to
++        # text — text mode would prepend a vision_analyze description that
++        # leaks the cache path and never lets the model see the pixels for
++        # models like mimo-v2-omni, qwen-vl, etc.
++        return "native"
+     return "text"
+ 
+ 
