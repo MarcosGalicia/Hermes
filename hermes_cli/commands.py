@@ -10,6 +10,7 @@ To add an alias: set ``aliases=("short",)`` on the existing ``CommandDef``.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,8 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # prompt_toolkit is an optional CLI dependency — only needed for
 # SlashCommandCompleter and SlashCommandAutoSuggest.  Gateway and test
@@ -988,7 +991,12 @@ class SlashCommandCompleter(Completer):
                                 # Windows: os.path.relpath() raises ValueError
                                 # for cross-mount paths (e.g. \\.\\ device paths
                                 # or a different drive letter from cwd).  Skip
-                                # these paths rather than crashing the event loop.
+                                # these paths rather than crashing the
+                                # prompt_toolkit event loop in @-autocomplete.
+                                logger.debug(
+                                    "Skipping cross-mount path during file autocomplete: %s",
+                                    p,
+                                )
                                 continue
                         else:
                             rel = p
