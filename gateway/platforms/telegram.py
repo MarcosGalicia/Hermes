@@ -1,3 +1,7 @@
+
+# TODO(#15442): Forum chat detection centralization needs manual application.
+# The fix extracts _is_forum_chat() helper to centralize forum detection
+# for General topic routing. See test_telegram_thread_fallback.py for coverage.
 """
 Telegram platform adapter.
 
