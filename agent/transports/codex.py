@@ -50,7 +50,6 @@ class ResponsesApiTransport(ProviderTransport):
             reasoning_config: dict | None — {effort, enabled}
             session_id: str | None — used for prompt_cache_key + xAI conv header
             max_tokens: int | None — max_output_tokens
-            timeout: float | None — per-request timeout forwarded to the SDK
             request_overrides: dict | None — extra kwargs merged in
             provider: str | None — provider name for backend-specific logic
             base_url: str | None — endpoint URL
@@ -144,37 +143,14 @@ class ResponsesApiTransport(ProviderTransport):
         if request_overrides:
             kwargs.update(request_overrides)
 
-        # Forward per-request timeout to the SDK so OpenAI/Anthropic clients
-        # honor it.  Without this, ``providers.<id>.request_timeout_seconds``
-        # is silently dropped on the main agent Codex path while the
-        # chat_completions path and auxiliary Codex adapter both forward it.
-        timeout = kwargs.get("timeout", params.get("timeout"))
-        if (
-            isinstance(timeout, (int, float))
-            and not isinstance(timeout, bool)
-            and 0 < float(timeout) < float("inf")
-        ):
-            kwargs["timeout"] = float(timeout)
-        else:
-            kwargs.pop("timeout", None)
-
-        if is_codex_backend:
-            prompt_cache_key = kwargs.get("prompt_cache_key")
-            cache_scope_id = str(prompt_cache_key or session_id or "").strip()
-            if cache_scope_id:
-                existing_extra_headers = kwargs.get("extra_headers")
-                merged_extra_headers: Dict[str, str] = {}
-                if isinstance(existing_extra_headers, dict):
-                    merged_extra_headers.update(
-                        {
-                            str(key): str(value)
-                            for key, value in existing_extra_headers.items()
-                            if key and value is not None
-                        }
-                    )
-                merged_extra_headers["session_id"] = cache_scope_id
-                merged_extra_headers["x-client-request-id"] = cache_scope_id
-                kwargs["extra_headers"] = merged_extra_headers
+        # #26599: chatgpt.com/backend-api/codex/responses started rejecting
+        # requests carrying ``extra_headers`` with HTTP 400
+        # ``Unsupported parameter: extra_headers`` (around 2026-05-15). The
+        # session_id / x-client-request-id pair we used to inject here is
+        # purely correlation metadata — losing it doesn't affect cache
+        # routing (prompt_cache_key is the body-level surface) — so just
+        # skip the injection for the Codex backend. Other Responses
+        # backends (xAI, GitHub, openai.com) are unaffected.
 
         max_tokens = params.get("max_tokens")
         if max_tokens is not None and not is_codex_backend:

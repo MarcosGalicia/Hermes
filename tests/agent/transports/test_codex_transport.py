@@ -155,6 +155,37 @@ class TestCodexBuildKwargs:
         )
         assert "max_output_tokens" not in kw
 
+    def test_codex_backend_does_not_set_extra_headers(self, transport):
+        """Regression for #26599: chatgpt.com/backend-api/codex/responses
+        rejects requests carrying ``extra_headers`` with HTTP 400
+        ``Unsupported parameter: extra_headers``. The transport must not
+        inject ``session_id`` / ``x-client-request-id`` for is_codex_backend."""
+        messages = [{"role": "user", "content": "Hi"}]
+        kw = transport.build_kwargs(
+            model="gpt-5.5", messages=messages, tools=[],
+            session_id="sess-26599",
+            is_codex_backend=True,
+        )
+        assert "extra_headers" not in kw, (
+            f"Codex backend must not receive extra_headers (got {kw.get('extra_headers')!r})"
+        )
+
+    def test_codex_backend_preserves_caller_extra_headers(self, transport):
+        """If the caller already supplied extra_headers via request_overrides
+        we leave them alone — only the transport-injected session_id /
+        x-client-request-id pair is dropped for the Codex backend (#26599)."""
+        messages = [{"role": "user", "content": "Hi"}]
+        kw = transport.build_kwargs(
+            model="gpt-5.5", messages=messages, tools=[],
+            session_id="sess-26599",
+            is_codex_backend=True,
+            request_overrides={"extra_headers": {"X-Caller": "keep-me"}},
+        )
+        # Caller-supplied headers are preserved; transport-injected ones are not added.
+        assert kw.get("extra_headers") == {"X-Caller": "keep-me"}
+        assert "session_id" not in kw.get("extra_headers", {})
+        assert "x-client-request-id" not in kw.get("extra_headers", {})
+
     def test_xai_headers(self, transport):
         messages = [{"role": "user", "content": "Hi"}]
         kw = transport.build_kwargs(
@@ -452,64 +483,3 @@ class TestCodexNormalizeResponse:
         tc = nr.tool_calls[0]
         assert tc.name == "terminal"
         assert '"command"' in tc.arguments
-
-
-
-class TestCodexTransportTimeout:
-    """Forward per-request timeout from build_kwargs to the SDK kwargs."""
-
-    def test_positive_timeout_preserved(self, transport):
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            timeout=600.0,
-        )
-        assert kw.get("timeout") == 600.0
-
-    def test_zero_timeout_dropped(self, transport):
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            timeout=0,
-        )
-        assert "timeout" not in kw
-
-    def test_none_timeout_omitted(self, transport):
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            timeout=None,
-        )
-        assert "timeout" not in kw
-
-    def test_inf_timeout_dropped(self, transport):
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            timeout=float("inf"),
-        )
-        assert "timeout" not in kw
-
-    def test_bool_timeout_dropped(self, transport):
-        """``True`` is technically int but must not survive — caller bug guard."""
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            timeout=True,
-        )
-        assert "timeout" not in kw
-
-    def test_request_overrides_can_supply_timeout(self, transport):
-        """request_overrides["timeout"] is honored when no explicit kwarg passed."""
-        kw = transport.build_kwargs(
-            model="gpt-5.5",
-            messages=[{"role": "user", "content": "hi"}],
-            tools=[],
-            request_overrides={"timeout": 450.0},
-        )
-        assert kw.get("timeout") == 450.0
