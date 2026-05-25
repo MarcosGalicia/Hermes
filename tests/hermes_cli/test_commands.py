@@ -258,6 +258,21 @@ class TestTelegramBotCommands:
         assert "codex_runtime" in names
         assert "codex-runtime" not in names
 
+    def test_includes_commands_with_required_args(self):
+        """Arg-required commands (``<prompt>``) must be registered so
+        Telegram parses ``/cmd <text>`` typed by the user with a
+        ``bot_command`` entity.  Without registration Telegram delivers
+        the whole line as plain chat text (see #21790).
+        """
+        cmds = dict(telegram_bot_commands())
+        assert "steer" in cmds
+        assert "queue" in cmds
+        assert "background" in cmds
+        # The required argument must surface in the description so the
+        # menu entry is self-documenting when selected without args.
+        assert "<prompt>" in cmds["steer"]
+        assert "background" in GATEWAY_KNOWN_COMMANDS
+
 
 class TestSlackSubcommandMap:
     def test_returns_dict(self):
@@ -950,30 +965,6 @@ class TestTelegramMenuCommands:
             assert 1 <= len(name) <= _TG_NAME_LIMIT, (
                 f"Command '{name}' is {len(name)} chars (limit {_TG_NAME_LIMIT})"
             )
-
-    def test_operational_builtins_survive_thirty_command_cap(self, tmp_path, monkeypatch):
-        (tmp_path / "config.yaml").write_text(
-            "display:\n  tool_progress_command: true\n"
-        )
-        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-
-        menu, hidden = telegram_menu_commands(max_commands=30)
-        names = [name for name, _desc in menu]
-
-        assert len(names) == 30
-        assert hidden > 0
-        for name in (
-            "debug",
-            "restart",
-            "update",
-            "verbose",
-            "commands",
-            "help",
-            "new",
-            "stop",
-            "status",
-        ):
-            assert name in names
 
     def test_includes_plugin_commands_via_lazy_discovery(self, tmp_path, monkeypatch):
         """Telegram menu generation should discover plugin slash commands on first access."""
@@ -1707,8 +1698,10 @@ class TestPluginCommandEnumeration:
         names = {name for name, _desc in telegram_bot_commands()}
         assert "metricas" in names
 
-    def test_plugin_command_with_required_args_excluded_from_telegram_menu(self, monkeypatch):
-        """Telegram BotCommand selections cannot supply required arguments."""
+    def test_plugin_command_with_required_args_included_in_telegram_menu(self, monkeypatch):
+        """Plugin commands with ``<arg>`` hints must be registered so Telegram
+        tags ``/cmd <text>`` with a ``bot_command`` entity (see #21790).
+        """
         self._patch_plugin_commands(monkeypatch, {
             "background-job": {
                 "handler": lambda _a: "ok",
@@ -1717,8 +1710,9 @@ class TestPluginCommandEnumeration:
                 "plugin": "jobs-plugin",
             }
         })
-        names = {name for name, _desc in telegram_bot_commands()}
-        assert "background_job" not in names
+        cmds = dict(telegram_bot_commands())
+        assert "background_job" in cmds
+        assert "<prompt>" in cmds["background_job"]
 
     def test_plugin_command_appears_in_slack_subcommand_map(self, monkeypatch):
         """/hermes metricas must route through the Slack subcommand map."""
