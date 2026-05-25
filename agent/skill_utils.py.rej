@@ -1,0 +1,10 @@
+diff a/agent/skill_utils.py b/agent/skill_utils.py	(rejected hunks)
+@@ -12,7 +12,7 @@ import sys
+ from pathlib import Path
+ from typing import Any, Dict, List, Optional, Set, Tuple
+ 
+-from hermes_constants import get_config_path, get_skills_dir
++from hermes_constants import expand_hermes_path, get_config_path, get_skills_dir
+ 
+ logger = logging.getLogger(__name__)
+ 
