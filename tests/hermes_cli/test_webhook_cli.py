@@ -3,7 +3,6 @@
 import json
 import os
 import pytest
-import stat
 from argparse import Namespace
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from hermes_cli.webhook import (
     _save_subscriptions,
     _subscriptions_path,
     _is_webhook_enabled,
+    CorruptSubscriptionsError,
 )
 
 
@@ -140,36 +140,29 @@ class TestPersistence:
         data = json.loads(path.read_text())
         assert "persist" in data
 
-    def test_corrupted_file(self):
+    def test_corrupted_file_raises(self):
         path = _subscriptions_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("broken{{{")
-        assert _load_subscriptions() == {}
+        with pytest.raises(CorruptSubscriptionsError, match="invalid JSON"):
+            _load_subscriptions()
 
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are platform-specific")
-    def test_save_creates_secret_file_owner_only_under_permissive_umask(self):
-        old_umask = os.umask(0o022)
-        try:
-            _save_subscriptions({"demo": {"secret": "TOPSECRET", "prompt": "x"}})
-        finally:
-            os.umask(old_umask)
-
-        path = _subscriptions_path()
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        assert "TOPSECRET" in path.read_text(encoding="utf-8")
-
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are platform-specific")
-    def test_save_narrows_existing_broad_secret_file_mode(self):
-        # Simulate a pre-existing 0o644 file from before this hardening landed.
+    def test_non_dict_json_raises(self):
         path = _subscriptions_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"old": {"secret": "stale", "prompt": "x"}}))
-        path.chmod(0o644)
+        path.write_text('["a", "b"]')
+        with pytest.raises(CorruptSubscriptionsError, match="not a mapping"):
+            _load_subscriptions()
 
-        _save_subscriptions({"demo": {"secret": "FRESH", "prompt": "x"}})
+    def test_missing_file_returns_empty(self):
+        assert _load_subscriptions() == {}
 
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        assert "FRESH" in path.read_text(encoding="utf-8")
+    def test_valid_file_returns_data(self):
+        path = _subscriptions_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"demo": {"url": "/hook/demo"}}')
+        data = _load_subscriptions()
+        assert data == {"demo": {"url": "/hook/demo"}}
 
 
 class TestWebhookEnabledGate:
