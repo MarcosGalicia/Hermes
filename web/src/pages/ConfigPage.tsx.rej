@@ -1,0 +1,13 @@
+diff a/web/src/pages/ConfigPage.tsx b/web/src/pages/ConfigPage.tsx	(rejected hunks)
+@@ -552,10 +587,7 @@ export default function ConfigPage() {
+                       <ListItem
+                         key={cat}
+                         active={isActive}
+-                        onClick={() => {
+-                          setSearchQuery("");
+-                          setActiveCategory(cat);
+-                        }}
++                        onClick={() => selectCategory(cat)}
+                         className="rounded-sm whitespace-nowrap px-2 py-1 text-[11px]"
+                       >
+                         <CategoryIcon

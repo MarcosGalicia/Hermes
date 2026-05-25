@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Code,
   Download,
   FormInput,
   RotateCcw,
+  Save,
   Search,
   Upload,
   X,
@@ -124,6 +126,25 @@ export default function ConfigPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { t } = useI18n();
   const { setEnd } = usePageHeader();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Deep-link target — e.g. /config?category=compression.
+  // requestedCategory is live (re-reads searchParams each render). The effect
+  // below reacts to changes so that intra-page navigation (back/forward,
+  // address-bar edits, modal links fired while Config is already mounted)
+  // updates the visible tab — not just first-mount.
+  const requestedCategory = searchParams.get("category") ?? "";
+
+  // Centralized handler keeps the URL and active tab in sync. `replace: true`
+  // means the back-button doesn't accumulate a step per category click.
+  const selectCategory = (cat: string) => {
+    setSearchQuery("");
+    setActiveCategory(cat);
+    if (searchParams.get("category") !== cat) {
+      const next = new URLSearchParams(searchParams);
+      next.set("category", cat);
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   useLayoutEffect(() => {
     if (!config || !schema) {
@@ -183,12 +204,40 @@ export default function ConfigPage() {
       .catch(() => {});
   }, []);
 
-  // Set active category when categories load
+  // Resolved categories = ordered list ∪ extras present only in the schema
+  // (e.g. plugin-added). Used both for nav rendering and deep-link validation
+  // so a /config?category=<plugin> URL also works.
+  const categories = useMemo(() => {
+    if (!schema) return [];
+    const allCats = [...new Set(Object.values(schema).map((s) => String(s.category ?? "general")))];
+    const ordered = categoryOrder.filter((c) => allCats.includes(c));
+    const extra = allCats.filter((c) => !categoryOrder.includes(c)).sort();
+    return [...ordered, ...extra];
+  }, [schema, categoryOrder]);
+
+  // Sync the active category with the URL on mount AND on subsequent
+  // ?category=… changes (deep-link from a warning modal, browser back/
+  // forward, address-bar paste). If the requested category is valid and
+  // differs from the current tab, switch to it. Otherwise — only when no
+  // tab has been picked yet — fall back to the first configured category.
+  //
+  // Loop safety: after setActiveCategory(requestedCategory) the effect
+  // re-runs (activeCategory is in deps), the equality branch matches, and
+  // we no-op. We deliberately do NOT call selectCategory() here because
+  // that would write back to the URL and could fight with the browser's
+  // own history machinery during back/forward navigation — the URL is
+  // already correct in this code path; we're only catching the visible
+  // tab up to it.
   useEffect(() => {
-    if (categoryOrder.length > 0 && !activeCategory) {
-      setActiveCategory(categoryOrder[0]);
+    if (categories.length === 0) return;
+    if (requestedCategory && categories.includes(requestedCategory)) {
+      if (activeCategory !== requestedCategory) {
+        setActiveCategory(requestedCategory);
+      }
+    } else if (!activeCategory) {
+      setActiveCategory(categories[0]);
     }
-  }, [categoryOrder, activeCategory]);
+  }, [categories, activeCategory, requestedCategory]);
 
   // Load YAML when switching to YAML mode
   useEffect(() => {
@@ -201,19 +250,6 @@ export default function ConfigPage() {
         .finally(() => setYamlLoading(false));
     }
   }, [yamlMode]);
-
-  /* ---- Categories ---- */
-  const categories = useMemo(() => {
-    if (!schema) return [];
-    const allCats = [
-      ...new Set(
-        Object.values(schema).map((s) => String(s.category ?? "general")),
-      ),
-    ];
-    const ordered = categoryOrder.filter((c) => allCats.includes(c));
-    const extra = allCats.filter((c) => !categoryOrder.includes(c)).sort();
-    return [...ordered, ...extra];
-  }, [schema, categoryOrder]);
 
   /* ---- Category field counts ---- */
   const categoryCounts = useMemo(() => {
@@ -384,7 +420,7 @@ export default function ConfigPage() {
                 category={cat}
                 className="h-4 w-4 text-muted-foreground"
               />
-              <span className="font-mondwest text-display text-xs font-semibold tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {prettyCategoryName(cat)}
               </span>
               <div className="flex-1 border-t border-border" />
@@ -392,7 +428,7 @@ export default function ConfigPage() {
           )}
           {showSection && (
             <div className="flex items-center gap-2 pt-4 pb-2 first:pt-0">
-              <span className="font-mondwest text-display text-xs font-semibold tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {section.replace(/_/g, " ")}
               </span>
               <div className="flex-1 border-t border-border" />
@@ -416,14 +452,14 @@ export default function ConfigPage() {
       <PluginSlot name="config:top" />
       <Toast toast={toast} />
 
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="flex min-w-0 items-center gap-2 sm:flex-1">
-          <Settings2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <code className="min-w-0 flex-1 break-words text-xs text-muted-foreground bg-muted/50 px-2 py-0.5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <Settings2 className="h-4 w-4 text-muted-foreground" />
+          <code className="text-xs text-muted-foreground bg-muted/50 px-2 py-0.5">
             {configPath ?? t.config.configPath}
           </code>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+        <div className="flex items-center gap-1.5">
           <Button
             ghost
             size="icon"
@@ -485,18 +521,18 @@ export default function ConfigPage() {
           {yamlMode ? (
             <Button
               size="sm"
-              className="uppercase"
               onClick={handleYamlSave}
               disabled={yamlSaving}
+              prefix={<Save />}
             >
               {yamlSaving ? t.common.saving : t.common.save}
             </Button>
           ) : (
             <Button
               size="sm"
-              className="uppercase"
               onClick={handleSave}
               disabled={saving}
+              prefix={<Save />}
             >
               {saving ? t.common.saving : t.common.save}
             </Button>
@@ -533,13 +569,13 @@ export default function ConfigPage() {
             <div className="sm:sticky sm:top-4">
               <div className="flex flex-col border border-border bg-muted/20">
                 <div className="hidden sm:flex items-center gap-2 px-3 py-2 border-b border-border">
-                  <Filter className="h-3 w-3 text-text-tertiary" />
-                  <span className="font-mondwest text-display text-xs tracking-[0.12em] text-text-secondary">
+                  <Filter className="h-3 w-3 text-muted-foreground" />
+                  <span className="font-mondwest text-[0.65rem] tracking-[0.12em] uppercase text-muted-foreground">
                     {t.config.filters}
                   </span>
                 </div>
 
-                <div className="hidden sm:block px-3 pt-2 pb-1 font-mondwest text-display text-xs tracking-[0.12em] text-text-tertiary">
+                <div className="hidden sm:block px-3 pt-2 pb-1 font-mondwest text-[0.6rem] tracking-[0.12em] uppercase text-muted-foreground/70">
                   {t.config.sections}
                 </div>
 
@@ -551,11 +587,8 @@ export default function ConfigPage() {
                       <ListItem
                         key={cat}
                         active={isActive}
-                        onClick={() => {
-                          setSearchQuery("");
-                          setActiveCategory(cat);
-                        }}
-                        className="rounded-none whitespace-nowrap px-2 py-1 text-xs"
+                        onClick={() => selectCategory(cat)}
+                        className="rounded-sm whitespace-nowrap px-2 py-1 text-[11px]"
                       >
                         <CategoryIcon
                           category={cat}
@@ -565,10 +598,10 @@ export default function ConfigPage() {
                           {prettyCategoryName(cat)}
                         </span>
                         <span
-                          className={`text-xs tabular-nums ${
+                          className={`text-[10px] tabular-nums ${
                             isActive
-                              ? "text-text-secondary"
-                              : "text-text-tertiary"
+                              ? "text-foreground/60"
+                              : "text-muted-foreground/50"
                           }`}
                         >
                           {categoryCounts[cat] || 0}
@@ -590,7 +623,7 @@ export default function ConfigPage() {
                       <Search className="h-4 w-4" />
                       {t.config.searchResults}
                     </CardTitle>
-                    <Badge tone="secondary" className="text-xs">
+                    <Badge tone="secondary" className="text-[10px]">
                       {searchMatchedFields.length}{" "}
                       {t.config.fields.replace(
                         "{s}",
@@ -621,7 +654,7 @@ export default function ConfigPage() {
                       />
                       {prettyCategoryName(activeCategory)}
                     </CardTitle>
-                    <Badge tone="secondary" className="text-xs">
+                    <Badge tone="secondary" className="text-[10px]">
                       {activeFields.length}{" "}
                       {t.config.fields.replace(
                         "{s}",
