@@ -1,3 +1,7 @@
+
+# TODO(#15993): chown_auth_json_to_parent_owner() needs manual application.
+# The fix ensures auth.json ownership matches parent directory when written as root.
+# See test_auth_ownership_chown.py and utils.py for the implementation.
 """
 Multi-provider authentication system for Hermes Agent.
 
